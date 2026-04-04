@@ -67,6 +67,13 @@ public class JsonArray extends JsonValue implements Iterable<JsonValue> {
 
   private final List<JsonValue> values;
 
+  /** When size is 0, trivia between [ and ]. */
+  private String triviaEmptyBrackets;
+  private ArrayList<String> elemLeadingBefore;
+  private ArrayList<String> elemTriviaAfterValue;
+  private ArrayList<Boolean> elemHasCommaAfter;
+  private ArrayList<String> elemTriviaAfterComma;
+
   /**
    * Creates a new empty JsonArray.
    */
@@ -92,6 +99,13 @@ public class JsonArray extends JsonValue implements Iterable<JsonValue> {
       values=Collections.unmodifiableList(array.values);
     } else {
       values=new ArrayList<JsonValue>(array.values);
+    }
+    triviaEmptyBrackets=array.triviaEmptyBrackets;
+    if (array.elemLeadingBefore!=null) {
+      elemLeadingBefore=new ArrayList<String>(array.elemLeadingBefore);
+      elemTriviaAfterValue=new ArrayList<String>(array.elemTriviaAfterValue);
+      elemHasCommaAfter=new ArrayList<Boolean>(array.elemHasCommaAfter);
+      elemTriviaAfterComma=new ArrayList<String>(array.elemTriviaAfterComma);
     }
   }
 
@@ -200,7 +214,127 @@ public class JsonArray extends JsonValue implements Iterable<JsonValue> {
       throw new NullPointerException("value is null");
     }
     values.add(value);
+    if (elemLeadingBefore!=null) {
+      padElemTriviaForAppend();
+    }
     return this;
+  }
+
+  /**
+   * Returns true if this array carries per-element Hjson trivia.
+   *
+   * @return whether element trivia is present
+   */
+  public boolean hasHjsonElementTrivia() {
+    return elemLeadingBefore!=null;
+  }
+
+  /**
+   * Trivia between brackets when this array is empty.
+   *
+   * @return inner trivia, or null
+   */
+  public String getTriviaEmptyBrackets() {
+    return triviaEmptyBrackets;
+  }
+
+  /**
+   * Sets trivia between brackets for an empty array.
+   *
+   * @param trivia
+   *          trivia text, or null to clear
+   */
+  public void setTriviaEmptyBrackets(String trivia) {
+    this.triviaEmptyBrackets=trivia;
+  }
+
+  /**
+   * @return trivia before the element at the index, or null if trivia was not preserved
+   */
+  public String getElementLeadingBefore(int index) {
+    return elemLeadingBefore!=null ? elemLeadingBefore.get(index) : null;
+  }
+
+  /**
+   * @return trivia after the value at the index, or null if trivia was not preserved
+   */
+  public String getElementTriviaAfterValue(int index) {
+    return elemTriviaAfterValue!=null ? elemTriviaAfterValue.get(index) : null;
+  }
+
+  /**
+   * @return whether a comma followed this element in the source
+   */
+  public boolean getElementHasCommaAfter(int index) {
+    return elemHasCommaAfter!=null && elemHasCommaAfter.get(index);
+  }
+
+  /**
+   * @return trivia after the comma, or null if trivia was not preserved
+   */
+  public String getElementTriviaAfterComma(int index) {
+    return elemTriviaAfterComma!=null ? elemTriviaAfterComma.get(index) : null;
+  }
+
+  void addWithTrivia(String leadingBeforeElement, JsonValue value, String triviaAfterValue,
+      boolean hasCommaAfter, String triviaAfterComma) {
+    if (value==null) {
+      throw new NullPointerException("value is null");
+    }
+    if (elemLeadingBefore==null) {
+      elemLeadingBefore=new ArrayList<String>();
+      elemTriviaAfterValue=new ArrayList<String>();
+      elemHasCommaAfter=new ArrayList<Boolean>();
+      elemTriviaAfterComma=new ArrayList<String>();
+    }
+    values.add(value);
+    elemLeadingBefore.add(leadingBeforeElement!=null ? leadingBeforeElement : "");
+    elemTriviaAfterValue.add(triviaAfterValue!=null ? triviaAfterValue : "");
+    elemHasCommaAfter.add(hasCommaAfter);
+    elemTriviaAfterComma.add(triviaAfterComma!=null ? triviaAfterComma : "");
+  }
+
+  private void ensureElemTriviaLists() {
+    if (elemLeadingBefore==null) {
+      elemLeadingBefore=new ArrayList<String>();
+      elemTriviaAfterValue=new ArrayList<String>();
+      elemHasCommaAfter=new ArrayList<Boolean>();
+      elemTriviaAfterComma=new ArrayList<String>();
+      for (int i=0; i < values.size(); i++) {
+        elemLeadingBefore.add("");
+        elemTriviaAfterValue.add("");
+        elemHasCommaAfter.add(false);
+        elemTriviaAfterComma.add("");
+      }
+    }
+  }
+
+  private void padElemTriviaForAppend() {
+    ensureElemTriviaLists();
+    elemLeadingBefore.add("");
+    elemTriviaAfterValue.add("");
+    elemHasCommaAfter.add(false);
+    elemTriviaAfterComma.add("");
+  }
+
+  private void setElemLeadingBefore(int index, String value) {
+    ensureElemTriviaLists();
+    elemLeadingBefore.set(index, value!=null ? value : "");
+  }
+
+  private void setElemTriviaAfterValue(int index, String value) {
+    ensureElemTriviaLists();
+    elemTriviaAfterValue.set(index, value!=null ? value : "");
+  }
+
+  private void setElemHasCommaAfter(int index, boolean hasComma) {
+    ensureElemTriviaLists();
+    elemHasCommaAfter.set(index, hasComma);
+  }
+
+  private void setElemTriviaAfterComma(int index, String value) {
+    ensureElemTriviaLists();
+    elemTriviaAfterComma.set(index, value!=null ? value : "");
   }
 
   /**
@@ -332,6 +466,39 @@ public class JsonArray extends JsonValue implements Iterable<JsonValue> {
   }
 
   /**
+   * Sets leading trivia before the element at the given index.
+   *
+   * @param index
+   *          element index
+   * @param trivia
+   *          trivia text, or null for empty
+   */
+  public void setElementLeadingBefore(int index, String trivia) {
+    setElemLeadingBefore(index, trivia);
+  }
+
+  /**
+   * Sets trivia after the value at the given index.
+   */
+  public void setElementTriviaAfterValue(int index, String trivia) {
+    setElemTriviaAfterValue(index, trivia);
+  }
+
+  /**
+   * Sets whether a comma follows this element when writing preserved trivia.
+   */
+  public void setElementHasCommaAfter(int index, boolean hasComma) {
+    setElemHasCommaAfter(index, hasComma);
+  }
+
+  /**
+   * Sets trivia after the comma following this element.
+   */
+  public void setElementTriviaAfterComma(int index, String trivia) {
+    setElemTriviaAfterComma(index, trivia);
+  }
+
+  /**
    * Removes the element at the specified index from this array.
    *
    * @param index
@@ -343,6 +510,12 @@ public class JsonArray extends JsonValue implements Iterable<JsonValue> {
    */
   public JsonArray remove(int index) {
     values.remove(index);
+    if (elemLeadingBefore!=null && index < elemLeadingBefore.size()) {
+      elemLeadingBefore.remove(index);
+      elemTriviaAfterValue.remove(index);
+      elemHasCommaAfter.remove(index);
+      elemTriviaAfterComma.remove(index);
+    }
     return this;
   }
 

@@ -28,10 +28,14 @@ public class HjsonOptions {
 
   private IHjsonDsfProvider[] dsf;
   private boolean legacyRoot;
+  private boolean preserveComments;
+  private boolean emitPreservedTrivia;
 
   public HjsonOptions() {
     dsf=new IHjsonDsfProvider[0];
     legacyRoot=true;
+    preserveComments=false;
+    emitPreservedTrivia=false;
   }
 
   /**
@@ -79,5 +83,46 @@ public class HjsonOptions {
    */
   @Deprecated
   public void setEmitRootBraces(boolean value) { }
+
+  /**
+   * When true, {@link JsonValue#readHjson(String, HjsonOptions)} captures comment and whitespace
+   * trivia from the input so it can be read back via {@link HjsonDocument} APIs.
+   *
+   * @return whether trivia is preserved when parsing
+   */
+  public boolean getPreserveComments() {
+    return preserveComments;
+  }
+
+  /**
+   * Enables or disables capturing of trivia during parsing.
+   *
+   * @param value
+   *          the new value
+   */
+  public void setPreserveComments(boolean value) {
+    preserveComments=value;
+  }
+
+  /**
+   * When true, {@link JsonValue#writeTo(java.io.Writer, HjsonOptions)} and
+   * {@link HjsonDocument#writeTo(java.io.Writer, HjsonOptions)} emit verbatim captured trivia when
+   * present.
+   *
+   * @return whether trivia is emitted when writing
+   */
+  public boolean getEmitPreservedTrivia() {
+    return emitPreservedTrivia;
+  }
+
+  /**
+   * Enables or disables emitting preserved trivia when present.
+   *
+   * @param value
+   *          the new value
+   */
+  public void setEmitPreservedTrivia(boolean value) {
+    emitPreservedTrivia=value;
+  }
 
 }

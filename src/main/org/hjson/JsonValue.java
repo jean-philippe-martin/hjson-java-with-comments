@@ -170,6 +170,47 @@ public abstract class JsonValue implements Serializable {
       throw new RuntimeException(exception);
     }
   }
+
+  /**
+   * Reads a Hjson document with leading and trailing trivia. Requires
+   * {@link HjsonOptions#setPreserveComments(boolean)} to be {@code true}.
+   *
+   * @param reader
+   *          the reader to read from
+   * @param options
+   *          options with preserveComments enabled
+   * @return the parsed document
+   * @throws IOException
+   *           if an I/O error occurs
+   * @throws ParseException
+   *           if the input is not valid Hjson
+   */
+  public static HjsonDocument readHjsonDocument(Reader reader, HjsonOptions options) throws IOException {
+    if (options==null || !options.getPreserveComments()) {
+      throw new IllegalArgumentException("options with preserveComments is required");
+    }
+    return new HjsonParser(reader, options).parseDocument();
+  }
+
+  /**
+   * Reads a Hjson document with leading and trailing trivia from a string.
+   *
+   * @param text
+   *          the source text
+   * @param options
+   *          options with preserveComments enabled
+   * @return the parsed document
+   * @throws ParseException
+   *           if the input is not valid Hjson
+   */
+  public static HjsonDocument readHjsonDocument(String text, HjsonOptions options) {
+    try {
+      return readHjsonDocument(new java.io.StringReader(text), options);
+    } catch(IOException exception) {
+      throw new RuntimeException(exception);
+    }
+  }
+
   /**
    * Reads a JSON value from the given reader.
    * <p>

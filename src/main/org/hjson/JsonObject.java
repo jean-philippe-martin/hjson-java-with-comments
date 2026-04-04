@@ -78,6 +78,15 @@ public class JsonObject extends JsonValue implements Iterable<Member> {
   private final List<JsonValue> values;
   private transient HashIndexTable table;
 
+  /** When size is 0, trivia between { and }; otherwise unused. */
+  private String triviaEmptyBraces;
+  private ArrayList<String> memberLeadingBeforeName;
+  private ArrayList<String> memberBetweenNameAndColon;
+  private ArrayList<String> memberLeadingBeforeValue;
+  private ArrayList<String> memberTriviaAfterValue;
+  private ArrayList<Boolean> memberHasCommaAfter;
+  private ArrayList<String> memberTriviaAfterComma;
+
   /**
    * Creates a new empty JsonObject.
    */
@@ -107,6 +116,15 @@ public class JsonObject extends JsonValue implements Iterable<Member> {
       values=new ArrayList<JsonValue>(object.values);
     }
     table=new HashIndexTable();
+    triviaEmptyBraces=object.triviaEmptyBraces;
+    if (object.memberLeadingBeforeName!=null) {
+      memberLeadingBeforeName=new ArrayList<String>(object.memberLeadingBeforeName);
+      memberBetweenNameAndColon=new ArrayList<String>(object.memberBetweenNameAndColon);
+      memberLeadingBeforeValue=new ArrayList<String>(object.memberLeadingBeforeValue);
+      memberTriviaAfterValue=new ArrayList<String>(object.memberTriviaAfterValue);
+      memberHasCommaAfter=new ArrayList<Boolean>(object.memberHasCommaAfter);
+      memberTriviaAfterComma=new ArrayList<String>(object.memberTriviaAfterComma);
+    }
     updateHashIndex();
   }
 
@@ -293,7 +311,161 @@ public class JsonObject extends JsonValue implements Iterable<Member> {
     table.add(name, names.size());
     names.add(name);
     values.add(value);
+    if (memberLeadingBeforeName!=null) {
+      padTriviaForNewMember();
+    }
     return this;
+  }
+
+  /**
+   * Returns true if this object carries per-member Hjson trivia from parsing with
+   * {@link HjsonOptions#getPreserveComments()}.
+   *
+   * @return whether member trivia is present
+   */
+  public boolean hasHjsonMemberTrivia() {
+    return memberLeadingBeforeName!=null;
+  }
+
+  /**
+   * When this object is empty, trivia between {@code {} } from the source.
+   *
+   * @return inner trivia for empty objects, or null if not used
+   */
+  public String getTriviaEmptyBraces() {
+    return triviaEmptyBraces;
+  }
+
+  /**
+   * Sets trivia between braces when this object is empty.
+   *
+   * @param trivia
+   *          trivia text, or null to clear
+   */
+  public void setTriviaEmptyBraces(String trivia) {
+    this.triviaEmptyBraces=trivia;
+  }
+
+  /**
+   * @return trivia before the member name at the index, or null if trivia was not preserved
+   */
+  public String getMemberLeadingBeforeName(int index) {
+    return memberLeadingBeforeName!=null ? memberLeadingBeforeName.get(index) : null;
+  }
+
+  /**
+   * @return trivia between name and {@code ':'}, or null if trivia was not preserved
+   */
+  public String getMemberBetweenNameAndColon(int index) {
+    return memberBetweenNameAndColon!=null ? memberBetweenNameAndColon.get(index) : null;
+  }
+
+  /**
+   * @return trivia between {@code ':'} and the value, or null if trivia was not preserved
+   */
+  public String getMemberLeadingBeforeValue(int index) {
+    return memberLeadingBeforeValue!=null ? memberLeadingBeforeValue.get(index) : null;
+  }
+
+  /**
+   * @return trivia after the value, or null if trivia was not preserved
+   */
+  public String getMemberTriviaAfterValue(int index) {
+    return memberTriviaAfterValue!=null ? memberTriviaAfterValue.get(index) : null;
+  }
+
+  /**
+   * @return whether a comma followed this member in the source
+   */
+  public boolean getMemberHasCommaAfter(int index) {
+    return memberHasCommaAfter!=null && memberHasCommaAfter.get(index);
+  }
+
+  /**
+   * @return trivia after the comma, or null if trivia was not preserved
+   */
+  public String getMemberTriviaAfterComma(int index) {
+    return memberTriviaAfterComma!=null ? memberTriviaAfterComma.get(index) : null;
+  }
+
+  private void setMemberLeadingBeforeName(int index, String value) {
+    ensureMemberTriviaLists();
+    memberLeadingBeforeName.set(index, value!=null ? value : "");
+  }
+
+  private void setMemberBetweenNameAndColon(int index, String value) {
+    ensureMemberTriviaLists();
+    memberBetweenNameAndColon.set(index, value!=null ? value : "");
+  }
+
+  private void setMemberLeadingBeforeValue(int index, String value) {
+    ensureMemberTriviaLists();
+    memberLeadingBeforeValue.set(index, value!=null ? value : "");
+  }
+
+  private void setMemberTriviaAfterValue(int index, String value) {
+    ensureMemberTriviaLists();
+    memberTriviaAfterValue.set(index, value!=null ? value : "");
+  }
+
+  private void setMemberHasCommaAfter(int index, boolean hasComma) {
+    ensureMemberTriviaLists();
+    memberHasCommaAfter.set(index, hasComma);
+  }
+
+  private void setMemberTriviaAfterComma(int index, String value) {
+    ensureMemberTriviaLists();
+    memberTriviaAfterComma.set(index, value!=null ? value : "");
+  }
+
+  void addMemberWithTrivia(String name, JsonValue value,
+      String leadingBeforeName, String betweenNameAndColon, String leadingBeforeValue,
+      String triviaAfterValue, boolean hasCommaAfter, String triviaAfterComma) {
+    if (name==null) {
+      throw new NullPointerException("name is null");
+    }
+    if (value==null) {
+      throw new NullPointerException("value is null");
+    }
+    ensureMemberTriviaLists();
+    table.add(name, names.size());
+    names.add(name);
+    values.add(value);
+    memberLeadingBeforeName.add(leadingBeforeName!=null ? leadingBeforeName : "");
+    memberBetweenNameAndColon.add(betweenNameAndColon!=null ? betweenNameAndColon : "");
+    memberLeadingBeforeValue.add(leadingBeforeValue!=null ? leadingBeforeValue : "");
+    memberTriviaAfterValue.add(triviaAfterValue!=null ? triviaAfterValue : "");
+    memberHasCommaAfter.add(hasCommaAfter);
+    memberTriviaAfterComma.add(triviaAfterComma!=null ? triviaAfterComma : "");
+  }
+
+  private void ensureMemberTriviaLists() {
+    if (memberLeadingBeforeName==null) {
+      memberLeadingBeforeName=new ArrayList<String>();
+      memberBetweenNameAndColon=new ArrayList<String>();
+      memberLeadingBeforeValue=new ArrayList<String>();
+      memberTriviaAfterValue=new ArrayList<String>();
+      memberHasCommaAfter=new ArrayList<Boolean>();
+      memberTriviaAfterComma=new ArrayList<String>();
+      for (int i=0; i < names.size(); i++) {
+        memberLeadingBeforeName.add("");
+        memberBetweenNameAndColon.add("");
+        memberLeadingBeforeValue.add("");
+        memberTriviaAfterValue.add("");
+        memberHasCommaAfter.add(false);
+        memberTriviaAfterComma.add("");
+      }
+    }
+  }
+
+  private void padTriviaForNewMember() {
+    ensureMemberTriviaLists();
+    memberLeadingBeforeName.add("");
+    memberBetweenNameAndColon.add("");
+    memberLeadingBeforeValue.add("");
+    memberTriviaAfterValue.add("");
+    memberHasCommaAfter.add(false);
+    memberTriviaAfterComma.add("");
   }
 
   /**
@@ -458,6 +630,9 @@ public class JsonObject extends JsonValue implements Iterable<Member> {
       table.add(name, names.size());
       names.add(name);
       values.add(value);
+      if (memberLeadingBeforeName!=null) {
+        padTriviaForNewMember();
+      }
     }
     return this;
   }
@@ -480,6 +655,14 @@ public class JsonObject extends JsonValue implements Iterable<Member> {
       table.remove(index);
       names.remove(index);
       values.remove(index);
+      if (memberLeadingBeforeName!=null && index < memberLeadingBeforeName.size()) {
+        memberLeadingBeforeName.remove(index);
+        memberBetweenNameAndColon.remove(index);
+        memberLeadingBeforeValue.remove(index);
+        memberTriviaAfterValue.remove(index);
+        memberHasCommaAfter.remove(index);
+        memberTriviaAfterComma.remove(index);
+      }
     }
     return this;
   }
@@ -650,18 +833,16 @@ public class JsonObject extends JsonValue implements Iterable<Member> {
    * @return an iterator over the members of this object
    */
   public Iterator<Member> iterator() {
-    final Iterator<String> namesIterator=names.iterator();
-    final Iterator<JsonValue> valuesIterator=values.iterator();
     return new Iterator<JsonObject.Member>() {
 
+      int index=0;
+
       public boolean hasNext() {
-        return namesIterator.hasNext();
+        return index < names.size();
       }
 
       public Member next() {
-        String name=namesIterator.next();
-        JsonValue value=valuesIterator.next();
-        return new Member(name, value);
+        return new Member(JsonObject.this, index++);
       }
 
       public void remove() {
@@ -737,12 +918,12 @@ public class JsonObject extends JsonValue implements Iterable<Member> {
    */
   public static class Member {
 
-    private final String name;
-    private final JsonValue value;
+    private final JsonObject object;
+    private final int index;
 
-    Member(String name, JsonValue value) {
-      this.name=name;
-      this.value=value;
+    Member(JsonObject object, int index) {
+      this.object=object;
+      this.index=index;
     }
 
     /**
@@ -751,7 +932,7 @@ public class JsonObject extends JsonValue implements Iterable<Member> {
      * @return the name of this member, never <code>null</code>
      */
     public String getName() {
-      return name;
+      return object.names.get(index);
     }
 
     /**
@@ -760,14 +941,128 @@ public class JsonObject extends JsonValue implements Iterable<Member> {
      * @return the value of this member, never <code>null</code>
      */
     public JsonValue getValue() {
-      return value;
+      return object.values.get(index);
+    }
+
+    /**
+     * Trivia before the member name (when {@link JsonObject#hasHjsonMemberTrivia()}).
+     *
+     * @return trivia, or null if not preserved
+     */
+    public String getLeadingBeforeName() {
+      return object.memberLeadingBeforeName!=null ? object.memberLeadingBeforeName.get(index) : null;
+    }
+
+    /**
+     * Trivia between the name and {@code ':'}.
+     *
+     * @return trivia, or null if not preserved
+     */
+    public String getBetweenNameAndColon() {
+      return object.memberBetweenNameAndColon!=null ? object.memberBetweenNameAndColon.get(index) : null;
+    }
+
+    /**
+     * Trivia between {@code ':'} and the value.
+     *
+     * @return trivia, or null if not preserved
+     */
+    public String getLeadingBeforeValue() {
+      return object.memberLeadingBeforeValue!=null ? object.memberLeadingBeforeValue.get(index) : null;
+    }
+
+    /**
+     * Trivia after the value (before {@code ,} or {@code }}).
+     *
+     * @return trivia, or null if not preserved
+     */
+    public String getTriviaAfterValue() {
+      return object.memberTriviaAfterValue!=null ? object.memberTriviaAfterValue.get(index) : null;
+    }
+
+    /**
+     * Whether a comma followed this member in the source.
+     *
+     * @return true if a comma was present
+     */
+    public boolean hasCommaAfter() {
+      return object.memberHasCommaAfter!=null && object.memberHasCommaAfter.get(index);
+    }
+
+    /**
+     * Trivia after the comma when {@link #hasCommaAfter()} is true.
+     *
+     * @return trivia, or null if not preserved
+     */
+    public String getTriviaAfterComma() {
+      return object.memberTriviaAfterComma!=null ? object.memberTriviaAfterComma.get(index) : null;
+    }
+
+    /**
+     * Sets trivia before the member name.
+     *
+     * @param trivia
+     *          trivia text, or null for empty
+     */
+    public void setLeadingBeforeName(String trivia) {
+      object.setMemberLeadingBeforeName(index, trivia);
+    }
+
+    /**
+     * Sets trivia between the name and {@code ':'}.
+     *
+     * @param trivia
+     *          trivia text, or null for empty
+     */
+    public void setBetweenNameAndColon(String trivia) {
+      object.setMemberBetweenNameAndColon(index, trivia);
+    }
+
+    /**
+     * Sets trivia between {@code ':'} and the value.
+     *
+     * @param trivia
+     *          trivia text, or null for empty
+     */
+    public void setLeadingBeforeValue(String trivia) {
+      object.setMemberLeadingBeforeValue(index, trivia);
+    }
+
+    /**
+     * Sets trivia after the value.
+     *
+     * @param trivia
+     *          trivia text, or null for empty
+     */
+    public void setTriviaAfterValue(String trivia) {
+      object.setMemberTriviaAfterValue(index, trivia);
+    }
+
+    /**
+     * Sets whether a comma is emitted after this member when writing with preserved trivia.
+     *
+     * @param hasComma
+     *          whether a comma follows
+     */
+    public void setHasCommaAfter(boolean hasComma) {
+      object.setMemberHasCommaAfter(index, hasComma);
+    }
+
+    /**
+     * Sets trivia after the comma.
+     *
+     * @param trivia
+     *          trivia text, or null for empty
+     */
+    public void setTriviaAfterComma(String trivia) {
+      object.setMemberTriviaAfterComma(index, trivia);
     }
 
     @Override
     public int hashCode() {
       int result=1;
-      result=31 * result+name.hashCode();
-      result=31 * result+value.hashCode();
+      result=31 * result+getName().hashCode();
+      result=31 * result+getValue().hashCode();
       return result;
     }
 
@@ -783,7 +1078,7 @@ public class JsonObject extends JsonValue implements Iterable<Member> {
         return false;
       }
       Member other=(Member)obj;
-      return name.equals(other.name) && value.equals(other.value);
+      return getName().equals(other.getName()) && getValue().equals(other.getValue());
     }
 
   }

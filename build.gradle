@@ -54,6 +54,14 @@ task(testSuite, dependsOn: ['classes','testClasses'], type: JavaExec) {
   classpath = files(sourceSets.main.runtimeClasspath, sourceSets.test.runtimeClasspath)
 }
 
+dependencies {
+  testImplementation 'junit:junit:4.13.2'
+}
+
+test {
+  useJUnit()
+}
+
 test.dependsOn testSuite
 
 publishing {

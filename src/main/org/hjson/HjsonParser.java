@@ -41,6 +41,7 @@ class HjsonParser {
   private static final int MAX_DEPTH=1000;
 
   private IHjsonDsfProvider[] dsfProviders;
+  private boolean preserveComments;
 
   HjsonParser(String string, HjsonOptions options) {
     buffer=string;
@@ -48,9 +49,11 @@ class HjsonParser {
     if (options!=null) {
       dsfProviders=options.getDsfProviders();
       legacyRoot=options.getParseLegacyRoot();
+      preserveComments=options.getPreserveComments();
     } else {
       dsfProviders=new IHjsonDsfProvider[0];
       legacyRoot=true;
+      preserveComments=false;
     }
   }
 
@@ -110,6 +113,47 @@ class HjsonParser {
     skipWhiteSpace();
     if (!isEndOfText()) throw error("Extra characters in input: "+current);
     return v;
+  }
+
+  /**
+   * Parses the input as a {@link HjsonDocument} with leading/trailing trivia. Requires
+   * {@link HjsonOptions#getPreserveComments()} on the parser options.
+   */
+  HjsonDocument parseDocument() throws IOException {
+    if (!preserveComments) {
+      throw new IllegalStateException("HjsonOptions.setPreserveComments(true) is required");
+    }
+    read();
+    String leading=skipWhiteSpace();
+    JsonValue root;
+    if (legacyRoot) {
+      switch (current) {
+        case '[':
+        case '{':
+          root=readValue(0);
+          break;
+        default:
+          try {
+            root=readObject(true, 0);
+          } catch (Exception exception) {
+            reset();
+            read();
+            skipWhiteSpace();
+            try {
+              root=readValue(0);
+            } catch (Exception exception2) {
+              throw exception;
+            }
+          }
+      }
+    } else {
+      root=readValue(0);
+    }
+    String trailing=skipWhiteSpace();
+    if (!isEndOfText()) {
+      throw error("Extra characters in input: "+current);
+    }
+    return new HjsonDocument(root, leading, trailing);
   }
 
   private JsonValue readValue() throws IOException, ParseException {
@@ -176,17 +220,43 @@ class HjsonParser {
   private JsonArray readArray(int depth) throws IOException {
     read();
     JsonArray array=new JsonArray();
-    skipWhiteSpace();
-    if (readIf(']')) {
+    if (!preserveComments) {
+      skipWhiteSpace();
+      if (readIf(']')) {
+        return array;
+      }
+      while (true) {
+        skipWhiteSpace();
+        array.add(readValue(depth));
+        skipWhiteSpace();
+        if (readIf(',')) skipWhiteSpace();
+        if (readIf(']')) break;
+        else if (isEndOfText()) throw error("End of input while parsing an array (did you forget a closing ']'?)");
+      }
       return array;
     }
+    String afterBracket=skipWhiteSpace();
+    if (readIf(']')) {
+      array.setTriviaEmptyBrackets(afterBracket);
+      return array;
+    }
+    String pendingLeading=afterBracket;
     while (true) {
-      skipWhiteSpace();
-      array.add(readValue(depth));
-      skipWhiteSpace();
-      if (readIf(',')) skipWhiteSpace(); // , is optional
-      if (readIf(']')) break;
-      else if (isEndOfText()) throw error("End of input while parsing an array (did you forget a closing ']'?)");
+      String leading=pendingLeading;
+      JsonValue v=readValue(depth);
+      String ta=skipWhiteSpace();
+      if (readIf(']')) {
+        array.addWithTrivia(leading, v, ta, false, null);
+        break;
+      }
+      if (readIf(',')) {
+        String tb=skipWhiteSpace();
+        array.addWithTrivia(leading, v, ta, true, tb);
+        pendingLeading=tb;
+      } else {
+        array.addWithTrivia(leading, v, "", false, null);
+        pendingLeading=ta;
+      }
     }
     return array;
   }
@@ -198,23 +268,64 @@ class HjsonParser {
   private JsonObject readObject(boolean objectWithoutBraces, int depth) throws IOException, ParseException {
     if (!objectWithoutBraces) read();
     JsonObject object=new JsonObject();
-    skipWhiteSpace();
+    if (!preserveComments) {
+      skipWhiteSpace();
+      while (true) {
+        if (objectWithoutBraces) {
+          if (isEndOfText()) break;
+        } else {
+          if (isEndOfText()) throw error("End of input while parsing an object (did you forget a closing '}'?)");
+          if (readIf('}')) break;
+        }
+        String name=readName();
+        skipWhiteSpace();
+        if (!readIf(':')) {
+          throw expected("':'");
+        }
+        skipWhiteSpace();
+        object.add(name, readValue(depth));
+        skipWhiteSpace();
+        if (readIf(',')) skipWhiteSpace();
+      }
+      return object;
+    }
+    String afterOpen=skipWhiteSpace();
+    String pendingLeading=afterOpen;
     while (true) {
       if (objectWithoutBraces) {
         if (isEndOfText()) break;
       } else {
         if (isEndOfText()) throw error("End of input while parsing an object (did you forget a closing '}'?)");
-        if (readIf('}')) break;
+        if (readIf('}')) {
+          if (object.size()==0) {
+            object.setTriviaEmptyBraces(afterOpen);
+          }
+          break;
+        }
       }
+      String leadingBeforeName=pendingLeading;
       String name=readName();
-      skipWhiteSpace();
+      String bw=skipWhiteSpace();
       if (!readIf(':')) {
         throw expected("':'");
       }
-      skipWhiteSpace();
-      object.add(name, readValue(depth));
-      skipWhiteSpace();
-      if (readIf(',')) skipWhiteSpace(); // , is optional
+      String bv=skipWhiteSpace();
+      JsonValue v=readValue(depth);
+      String ta=skipWhiteSpace();
+      boolean comma=readIf(',');
+      String tw=comma ? skipWhiteSpace() : null;
+      if (comma) {
+        object.addMemberWithTrivia(name, v, leadingBeforeName, bw, bv, ta, true, tw);
+        pendingLeading=tw;
+      } else {
+        if (!objectWithoutBraces && current=='}') {
+          object.addMemberWithTrivia(name, v, leadingBeforeName, bw, bv, ta, false, null);
+          pendingLeading=null;
+        } else {
+          object.addMemberWithTrivia(name, v, leadingBeforeName, bw, bv, "", false, null);
+          pendingLeading=ta;
+        }
+      }
     }
     return object;
   }
@@ -422,20 +533,39 @@ class HjsonParser {
     return true;
   }
 
-  private void skipWhiteSpace() throws IOException {
+  private String skipWhiteSpace() throws IOException {
+    if (!preserveComments) {
+      skipWhiteSpaceImpl(null);
+      return null;
+    }
+    StringBuilder sb=new StringBuilder();
+    skipWhiteSpaceImpl(sb);
+    return sb.toString();
+  }
+
+  private void skipWhiteSpaceImpl(StringBuilder sb) throws IOException {
     while (!isEndOfText()) {
-      while (isWhiteSpace()) read();
+      while (isWhiteSpace()) {
+        if (sb!=null) sb.append((char)current);
+        read();
+      }
       if (current=='#' || current=='/' && peek()=='/') {
         do {
+          if (sb!=null) sb.append((char)current);
           read();
         } while (current>=0 && current!='\n');
       }
       else if (current=='/' && peek()=='*') {
+        if (sb!=null) sb.append((char)current);
         read();
         do {
+          if (sb!=null) sb.append((char)current);
           read();
         } while (current>=0 && !(current=='*' && peek()=='/'));
-        read(); read();
+        if (sb!=null) sb.append((char)current);
+        read();
+        if (sb!=null) sb.append((char)current);
+        read();
       }
       else break;
     }

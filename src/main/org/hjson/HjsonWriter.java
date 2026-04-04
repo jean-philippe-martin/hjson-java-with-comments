@@ -29,6 +29,7 @@ import java.util.regex.Pattern;
 class HjsonWriter {
 
   private IHjsonDsfProvider[] dsfProviders;
+  private boolean emitPreservedTrivia;
 
   static String commonRange = "\\x7f-\\x9f\\x{00ad}\\x{0600}-\\x{0604}\\x{070f}\\x{17b4}\\x{17b5}\\x{200c}-\\x{200f}\\x{2028}-\\x{202f}\\x{2060}-\\x{206f}\\x{feff}\\x{fff0}-\\x{ffff}";
   // needsEscape tests if the string can be written without escapes
@@ -42,8 +43,22 @@ class HjsonWriter {
   public HjsonWriter(HjsonOptions options) {
     if (options!=null) {
       dsfProviders=options.getDsfProviders();
+      emitPreservedTrivia=options.getEmitPreservedTrivia();
     } else {
       dsfProviders=new IHjsonDsfProvider[0];
+      emitPreservedTrivia=false;
+    }
+  }
+
+  void saveDocument(HjsonDocument document, Writer tw, int level, String separator, boolean noIndent) throws IOException {
+    String lead=document.getLeadingTrivia();
+    if (lead!=null && lead.length()>0) {
+      tw.write(lead);
+    }
+    save(document.getRoot(), tw, level, separator, noIndent);
+    String trail=document.getTrailingTrivia();
+    if (trail!=null && trail.length()>0) {
+      tw.write(trail);
     }
   }
 
@@ -71,30 +86,38 @@ class HjsonWriter {
     switch (value.getType()) {
       case OBJECT:
         JsonObject obj=value.asObject();
-        if (!noIndent) { if (obj.size()>0) nl(tw, level); else tw.write(separator); }
-        tw.write('{');
+        if (emitPreservedTrivia && obj.hasHjsonMemberTrivia()) {
+          saveObjectWithTrivia(obj, tw, level, separator, noIndent);
+        } else {
+          if (!noIndent) { if (obj.size()>0) nl(tw, level); else tw.write(separator); }
+          tw.write('{');
 
-        for (JsonObject.Member pair : obj) {
-          nl(tw, level+1);
-          tw.write(escapeName(pair.getName()));
-          tw.write(":");
-          save(pair.getValue(), tw, level+1, " ", false);
+          for (JsonObject.Member pair : obj) {
+            nl(tw, level+1);
+            tw.write(escapeName(pair.getName()));
+            tw.write(":");
+            save(pair.getValue(), tw, level+1, " ", false);
+          }
+
+          if (obj.size()>0) nl(tw, level);
+          tw.write('}');
         }
-
-        if (obj.size()>0) nl(tw, level);
-        tw.write('}');
         break;
       case ARRAY:
         JsonArray arr=value.asArray();
         int n=arr.size();
-        if (!noIndent) { if (n>0) nl(tw, level); else tw.write(separator); }
-        tw.write('[');
-        for (int i=0; i<n; i++) {
-          nl(tw, level+1);
-          save(arr.get(i), tw, level+1, "", true);
+        if (emitPreservedTrivia && arr.hasHjsonElementTrivia()) {
+          saveArrayWithTrivia(arr, tw, level, separator, noIndent);
+        } else {
+          if (!noIndent) { if (n>0) nl(tw, level); else tw.write(separator); }
+          tw.write('[');
+          for (int i=0; i<n; i++) {
+            nl(tw, level+1);
+            save(arr.get(i), tw, level+1, "", true);
+          }
+          if (n>0) nl(tw, level);
+          tw.write(']');
         }
-        if (n>0) nl(tw, level);
-        tw.write(']');
         break;
       case BOOLEAN:
         tw.write(separator);
@@ -108,6 +131,85 @@ class HjsonWriter {
         tw.write(value.toString());
         break;
     }
+  }
+
+  private void saveObjectWithTrivia(JsonObject obj, Writer tw, int level, String separator, boolean noIndent) throws IOException {
+    if (!noIndent && obj.size()==0) {
+      tw.write(separator);
+    }
+    tw.write('{');
+    if (obj.size()==0) {
+      String inner=obj.getTriviaEmptyBraces();
+      if (inner!=null) {
+        tw.write(inner);
+      }
+    } else {
+      int i=0;
+      for (JsonObject.Member m : obj) {
+        String lbn=obj.getMemberLeadingBeforeName(i);
+        if (lbn!=null) {
+          tw.write(lbn);
+        }
+        tw.write(escapeName(m.getName()));
+        String bnc=obj.getMemberBetweenNameAndColon(i);
+        if (bnc!=null) {
+          tw.write(bnc);
+        }
+        tw.write(':');
+        String lbv=obj.getMemberLeadingBeforeValue(i);
+        if (lbv!=null) {
+          tw.write(lbv);
+        }
+        save(m.getValue(), tw, level+1, "", true);
+        String tav=obj.getMemberTriviaAfterValue(i);
+        if (tav!=null) {
+          tw.write(tav);
+        }
+        if (obj.getMemberHasCommaAfter(i)) {
+          tw.write(',');
+          String tac=obj.getMemberTriviaAfterComma(i);
+          if (tac!=null) {
+            tw.write(tac);
+          }
+        }
+        i++;
+      }
+    }
+    tw.write('}');
+  }
+
+  private void saveArrayWithTrivia(JsonArray arr, Writer tw, int level, String separator, boolean noIndent) throws IOException {
+    if (!noIndent && arr.size()==0) {
+      tw.write(separator);
+    }
+    tw.write('[');
+    int n=arr.size();
+    if (n==0) {
+      String inner=arr.getTriviaEmptyBrackets();
+      if (inner!=null) {
+        tw.write(inner);
+      }
+    } else {
+      for (int i=0; i<n; i++) {
+        String lb=arr.getElementLeadingBefore(i);
+        if (lb!=null) {
+          tw.write(lb);
+        }
+        save(arr.get(i), tw, level+1, "", true);
+        String tav=arr.getElementTriviaAfterValue(i);
+        if (tav!=null) {
+          tw.write(tav);
+        }
+        if (arr.getElementHasCommaAfter(i)) {
+          tw.write(',');
+          String tac=arr.getElementTriviaAfterComma(i);
+          if (tac!=null) {
+            tw.write(tac);
+          }
+        }
+      }
+    }
+    tw.write(']');
   }
 
   static String escapeName(String name) {
