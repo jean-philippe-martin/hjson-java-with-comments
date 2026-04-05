@@ -217,6 +217,56 @@ class HjsonParser {
     }
   }
 
+  /**
+   * After a comma, trivia is split so that a comment on the same line as the comma stays with the
+   * current member's {@code triviaAfterComma}, but a newline before the next {@code //} (etc.)
+   * means that comment belongs to the next member/element's leading trivia.
+   */
+  private static final class CommaTriviaSplit {
+    final String memberTwComma;
+    final String pendingLeading;
+
+    CommaTriviaSplit(String memberTwComma, String pendingLeading) {
+      this.memberTwComma=memberTwComma!=null ? memberTwComma : "";
+      this.pendingLeading=pendingLeading!=null ? pendingLeading : "";
+    }
+  }
+
+  private boolean isHorizontalWhiteSpace() {
+    return !isEndOfText() && (current==' ' || current=='\t');
+  }
+
+  /**
+   * When {@link #preserveComments} is true: after consuming {@code ','}, split skipped trivia so
+   * inline {@code , // c} stays on the current entry; {@code ,\n // c} moves {@code // c} to the
+   * next entry's leading trivia.
+   */
+  private CommaTriviaSplit skipWhiteSpaceSplitAfterComma() throws IOException {
+    if (!preserveComments) {
+      skipWhiteSpace();
+      return new CommaTriviaSplit(null, null);
+    }
+    StringBuilder member=new StringBuilder();
+    while (isHorizontalWhiteSpace()) {
+      member.append((char)current);
+      read();
+    }
+    if (isEndOfText()) {
+      return new CommaTriviaSplit(member.toString(), "");
+    }
+    if (current=='\n' || current=='\r') {
+      StringBuilder pending=new StringBuilder();
+      while (!isEndOfText() && (current=='\r' || current=='\n')) {
+        pending.append((char)current);
+        read();
+      }
+      skipWhiteSpaceImpl(pending);
+      return new CommaTriviaSplit(member.toString(), pending.toString());
+    }
+    skipWhiteSpaceImpl(member);
+    return new CommaTriviaSplit(member.toString(), "");
+  }
+
   private JsonArray readArray(int depth) throws IOException {
     read();
     JsonArray array=new JsonArray();
@@ -250,9 +300,9 @@ class HjsonParser {
         break;
       }
       if (readIf(',')) {
-        String tb=skipWhiteSpace();
-        array.addWithTrivia(leading, v, ta, true, tb);
-        pendingLeading=tb;
+        CommaTriviaSplit split=skipWhiteSpaceSplitAfterComma();
+        array.addWithTrivia(leading, v, ta, true, split.memberTwComma);
+        pendingLeading=split.pendingLeading;
       } else {
         array.addWithTrivia(leading, v, "", false, null);
         pendingLeading=ta;
@@ -313,10 +363,11 @@ class HjsonParser {
       JsonValue v=readValue(depth);
       String ta=skipWhiteSpace();
       boolean comma=readIf(',');
-      String tw=comma ? skipWhiteSpace() : null;
+      CommaTriviaSplit split=comma ? skipWhiteSpaceSplitAfterComma() : null;
+      String tw=comma ? split.memberTwComma : null;
       if (comma) {
         object.addMemberWithTrivia(name, v, leadingBeforeName, bw, bv, ta, true, tw);
-        pendingLeading=tw;
+        pendingLeading=split.pendingLeading;
       } else {
         if (!objectWithoutBraces && current=='}') {
           object.addMemberWithTrivia(name, v, leadingBeforeName, bw, bv, ta, false, null);
